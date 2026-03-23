@@ -2,59 +2,64 @@
 # config.example.yaml — Copy this to config.yaml and fill in your values
 # =============================================================================
 # Config hierarchy:
-#   config.yaml → environment variables → secrets (Databricks / Docker)
+#   config.yaml → environment variables → secrets
 #
-# All secrets should be stored in environment variables or Databricks secrets,
+# All secrets should be stored in environment variables or a secrets manager,
 # NEVER committed to version control.
+#
+# Stack: Snowflake (warehouse) + Fivetran (ELT) + dbt (transformation)
 # =============================================================================
 
 # ---------------------------------------------------------------------------
 # Platform
 # ---------------------------------------------------------------------------
 platform:
-  type: standalone          # Options: "databricks" | "standalone"
-  # Databricks-specific settings (only required when type = "databricks")
-  databricks:
-    catalog: philanthropy_platform
-    workspace_url: https://<your-workspace>.azuredatabricks.net
+  type: snowflake            # Primary warehouse
+  snowflake:
+    account: ${SNOWFLAKE_ACCOUNT}         # e.g. xy12345.us-east-1
+    warehouse: PHILANTHROPY_WH
+    database: RLD_PLATFORM
+    role: TRANSFORMER                     # dbt transformation role
+    schemas:
+      bronze: BRONZE
+      silver: SILVER
+      gold: GOLD
+      graph: GRAPH
 
 # ---------------------------------------------------------------------------
-# Database (standalone / Docker deployment)
+# Fivetran (ELT ingestion)
 # ---------------------------------------------------------------------------
-database:
-  connection_string: postgresql://nidata:password@localhost:5432/philanthropy
-  # In production: use environment variable
-  # connection_string: ${DATABASE_URL}
+fivetran:
+  api_key: ${FIVETRAN_API_KEY}
+  api_secret: ${FIVETRAN_API_SECRET}
+  # Connector IDs (from Fivetran dashboard)
+  connectors:
+    grants_management: ${FIVETRAN_CONNECTOR_GRANTS}    # Grants DB → Bronze
+    crm: ${FIVETRAN_CONNECTOR_CRM}                     # CRM → Bronze
+    financial: ${FIVETRAN_CONNECTOR_FINANCIAL}         # Financial system → Bronze
 
 # ---------------------------------------------------------------------------
-# Data source connectors
+# dbt (transformation)
 # ---------------------------------------------------------------------------
-connectors:
-  # Fluxx Grants Management System
-  fluxx:
-    base_url: https://yourorg.fluxx.io
-    client_id: ${FLUXX_CLIENT_ID}
-    client_secret: ${FLUXX_CLIENT_SECRET}
-    record_types:
-      - GrantRequest
-      - Organization
-      - User
+dbt:
+  project_dir: ./dbt
+  profiles_dir: ./dbt
+  target: dev                # Options: "dev" | "prod"
 
-  # Salesforce NPSP
-  salesforce_npsp:
-    username: ${SALESFORCE_USERNAME}
-    password: ${SALESFORCE_PASSWORD}
-    security_token: ${SALESFORCE_SECURITY_TOKEN}
-    objects:
-      - npsp__General_Accounting_Unit__c
-      - Account
-      - npe01__OppPayment__c
-
-  # CSV export fallback
-  csv:
-    file_path: ./data/grants_export.csv
-    record_type: grant
-    id_column: grant_id
+# ---------------------------------------------------------------------------
+# Notion (unstructured — meeting notes, grantee discussions, funder notes)
+# ---------------------------------------------------------------------------
+notion:
+  api_key: ${NOTION_API_KEY}
+  databases:
+    meeting_notes:
+      database_id: ${NOTION_DB_MEETING_NOTES}
+      program_area_property: "Program Pillar"    # Notion property name for pillar tag
+    grantee_discussions:
+      database_id: ${NOTION_DB_GRANTEE_DISCUSSIONS}
+      program_area_property: "Program Pillar"
+    funder_notes:
+      database_id: ${NOTION_DB_FUNDER_NOTES}
 
 # ---------------------------------------------------------------------------
 # Unstructured document pipeline
@@ -66,45 +71,122 @@ unstructured:
     google_drive:
       folder_id: ${GOOGLE_DRIVE_FOLDER_ID}
       credentials_path: ./config/service_account.json
+    notion:
+      enabled: true          # Handled via notion: config above
 
   chunking:
     chunk_size: 512           # Target tokens per chunk
     chunk_overlap: 64         # Token overlap between adjacent chunks
-    strategy: sentence        # Options: "sentence" | "recursive"
+    strategy: sentence        # Options: "sentence" | "recursive" | "section_then_sentence"
+    # section_then_sentence is recommended for Notion pages with headers
+
+  domain_tagging:
+    analyst_tag_field: "domain_tags"   # Field in document metadata carrying analyst codes
+    auto_tag_enabled: true             # LLM auto-tagging for documents without analyst codes
+    auto_tag_model: claude-haiku-4-5-20251001  # Cost-efficient model for auto-tagging
+    # RLD program pillar taxonomy
+    valid_tags:
+      - strong_families.housing
+      - strong_families.childcare
+      - strong_families.education_workforce
+      - strong_families.maternal_mental_health
+      - strong_families.youth_mental_health
+      - veterans.housing
+      - veterans.education
+      - veterans.benefits_access
+      - entrepreneurship
+      - cross_cutting
+      - data_accelerator
+
+# ---------------------------------------------------------------------------
+# External / public data connectors
+# ---------------------------------------------------------------------------
+external:
+  ides:
+    # Illinois Department of Employment Security wage records
+    # Delivered as encrypted flat-file extracts under data sharing agreement
+    file_path: ./data/ides/
+    file_pattern: "ides_wage_*.csv"
+    record_type: wage_record
+    cohort_id_column: program_completion_id
+
+  census_acs:
+    base_url: https://api.census.gov/data
+    api_key: ${CENSUS_API_KEY}
+    geographies:
+      - tract                # Census tract level for neighborhood analysis
+      - place                # City/place level
+    variables:
+      - B19013_001E          # Median household income
+      - B25003_003E          # Renter-occupied housing units
+      - B17001_002E          # Population below poverty level
+
+  social_vulnerability_index:
+    # CDC/ATSDR Social Vulnerability Index (includes ICE rates)
+    file_path: ./data/svi/SVI_Illinois.csv
+    geography_level: tract
+
+  lisc:
+    # LISC Chicago Neighborhood Quality of Life (data partnership)
+    file_path: ./data/lisc/
+    file_pattern: "lisc_nqol_*.csv"
+    geography_level: community_area
+
+  chicago_data_portal:
+    base_url: https://data.cityofchicago.org/resource/
+    datasets:
+      community_areas: "igwz-8jzy.json"
+      boundaries_tracts: "74p9-q2aq.json"
 
 # ---------------------------------------------------------------------------
 # Embeddings
 # ---------------------------------------------------------------------------
 embeddings:
-  provider: local             # Options: "databricks" | "openai" | "local"
-  model: all-MiniLM-L6-v2    # For local; use databricks-bge-large-en for Databricks
+  provider: openai            # Options: "openai" | "local"
+  model: text-embedding-3-large
+  dimensions: 3072
   batch_size: 100
   retry_attempts: 3
-  # OpenAI settings (when provider = "openai")
-  # model: text-embedding-3-large
-  # dimensions: 3072
+  # Local / fallback settings
+  # provider: local
+  # model: all-MiniLM-L6-v2
 
 # ---------------------------------------------------------------------------
 # Vector store
 # ---------------------------------------------------------------------------
 vector_store:
-  type: chroma                # Options: "chroma" | "pinecone" | "databricks"
-  collection_name: philanthropy_docs
+  type: chroma                # Options: "chroma" | "pinecone"
+  collection_name: rld_docs
   chroma_persist_dir: ./chroma_db
-  # Pinecone settings (when type = "pinecone")
+  # Pinecone settings (recommended for production)
+  # type: pinecone
   # pinecone_api_key: ${PINECONE_API_KEY}
-  # pinecone_index_name: philanthropy-docs
+  # pinecone_index_name: rld-docs
   # pinecone_environment: us-east-1-aws
 
 # ---------------------------------------------------------------------------
 # RAG pipeline
 # ---------------------------------------------------------------------------
 rag:
-  llm_provider: anthropic     # Options: "anthropic" | "openai" | "databricks"
+  llm_provider: anthropic     # Options: "anthropic" | "openai"
   llm_model: claude-sonnet-4-6
   max_tokens: 2048
-  top_k_chunks: 5             # Number of vector search results to retrieve
+  top_k_chunks: 6             # Number of vector search results to retrieve
   similarity_threshold: 0.70  # Minimum similarity score (0.0–1.0)
+  # Analyst-coded evidence boost: prioritize analyst-tagged chunks at equal similarity
+  analyst_tag_boost: 0.10     # Add 0.10 to similarity score for analyst-tagged chunks
+
+# ---------------------------------------------------------------------------
+# Knowledge graph
+# ---------------------------------------------------------------------------
+graph:
+  backend: snowflake          # Graph stored as edge/node tables in Snowflake
+  schema: GRAPH
+  max_traversal_hops: 5
+  veteran_unified_id:
+    enabled: true
+    matching_model: probabilistic  # Probabilistic matching across veteran grantees
+    match_threshold: 0.85
 
 # ---------------------------------------------------------------------------
 # Governance / PII
@@ -117,8 +199,9 @@ governance:
       email: TOKENIZE
       ssn: HASH
       phone: REDACT
-      address: GENERALIZE
+      address: GENERALIZE    # Generalize to census tract level
       full_name: REDACT
+      veteran_id: HASH       # Protect veteran individual identifiers
 
 # ---------------------------------------------------------------------------
 # Logging

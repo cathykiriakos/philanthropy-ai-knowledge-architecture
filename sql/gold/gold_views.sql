@@ -4,9 +4,12 @@
 -- Consumed by: dashboards, direct analyst queries, and the RAG pipeline's
 -- SQL retrieval path (Phase 4).
 --
--- Views are pre-aggregated and denormalized for query performance.
--- All views respect row-level security policies applied via Unity Catalog
--- (Databricks) or PostgreSQL RLS policies (Docker deployment).
+-- Target: Snowflake. Schema prefix: GOLD.
+-- In dbt, these are implemented as mart models with incremental refresh.
+-- All views respect Snowflake RBAC policies:
+--   - Program Directors: full access to their pillar's grants + all semantic layer
+--   - Research Analyst: full access to unstructured metadata, read on Gold
+--   - Data Scientist: full access to all Gold including IDES and geospatial
 -- =============================================================================
 
 CREATE SCHEMA IF NOT EXISTS gold;
@@ -146,6 +149,96 @@ LEFT JOIN silver.external_enriched e
     AND e.dataset_name = 'census_acs'
     AND e.indicator_name = 'median_household_income'
 GROUP BY g.program_area, EXTRACT(YEAR FROM g.award_date), g.status, o.city;
+
+-- ---------------------------------------------------------------------------
+-- Veteran Services Network
+-- Cross-provider view of individuals served by multiple veteran-space grantees.
+-- Powers the cross-provider coordination analysis for Program Directors.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW gold.veteran_services_network AS
+SELECT
+    v.veteran_unified_id,
+    v.match_confidence,
+    v.community_area,
+    v.census_tract,
+    v.service_types,
+    v.first_service_date,
+    v.last_service_date,
+    -- Number of distinct grantee organizations serving this individual
+    jsonb_array_length(v.source_org_ids)                AS provider_count,
+    -- Number of distinct grants under which services delivered
+    jsonb_array_length(v.source_grant_ids)              AS grant_count,
+    -- Flag individuals receiving 3+ distinct service types (highest coordination need)
+    CASE WHEN jsonb_array_length(v.service_types) >= 3 THEN true ELSE false END
+                                                        AS high_coordination_need,
+    -- Geographic enrichment
+    e.indicator_value                                   AS neighborhood_vulnerability_score
+FROM silver.veteran_unified v
+LEFT JOIN silver.external_enriched e
+    ON v.census_tract = e.geography_id
+    AND e.dataset_name = 'social_vulnerability_index'
+    AND e.indicator_name = 'svi_composite';
+
+-- ---------------------------------------------------------------------------
+-- Workforce Outcomes (IDES)
+-- Post-program employment outcomes for workforce training grantees.
+-- Provides objective, government-verified employment data as an alternative
+-- to grantee-administered surveys with historically poor response rates.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW gold.workforce_outcomes_ides AS
+SELECT
+    w.grantee_org_id,
+    o.canonical_name                                    AS grantee_name,
+    w.grant_id,
+    w.program_name,
+    w.months_post_completion,
+    COUNT(DISTINCT w.program_completion_id)             AS cohort_size,
+    SUM(CASE WHEN w.is_employed THEN 1 ELSE 0 END)     AS employed_count,
+    ROUND(
+        SUM(CASE WHEN w.is_employed THEN 1 ELSE 0 END) /
+        NULLIF(COUNT(DISTINCT w.program_completion_id), 0) * 100, 1
+    )                                                   AS employment_rate_pct,
+    ROUND(AVG(CASE WHEN w.is_employed THEN w.wage_annualized END), 0)
+                                                        AS avg_annual_wage_employed,
+    ROUND(AVG(CASE WHEN w.is_employed THEN w.wage_percentile END), 1)
+                                                        AS avg_wage_percentile,
+    -- Most common employer sector among employed completers
+    MODE() WITHIN GROUP (ORDER BY w.employer_sector)   AS modal_employer_sector,
+    MIN(w.program_completion_date)                      AS cohort_start_date,
+    MAX(w.program_completion_date)                      AS cohort_end_date
+FROM silver.workforce_outcomes_ides w
+LEFT JOIN silver.organizations_cleaned o
+    ON w.grantee_org_id = o.organization_id
+GROUP BY w.grantee_org_id, o.canonical_name, w.grant_id, w.program_name, w.months_post_completion;
+
+-- ---------------------------------------------------------------------------
+-- Neighborhood Vulnerability
+-- Geocoded grantee service areas joined to social vulnerability indicators.
+-- Primary use: Data Scientist geospatial analysis + Program Director strategy mapping.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW gold.neighborhood_vulnerability AS
+SELECT
+    e.geography_id                                      AS census_tract,
+    -- Social vulnerability composite
+    MAX(CASE WHEN e.indicator_name = 'svi_composite'         THEN e.indicator_value END) AS svi_score,
+    MAX(CASE WHEN e.indicator_name = 'ice_income_race'       THEN e.indicator_value END) AS ice_rate,
+    MAX(CASE WHEN e.indicator_name = 'pct_renter_occupied'   THEN e.indicator_value END) AS pct_renter,
+    MAX(CASE WHEN e.indicator_name = 'median_household_income' THEN e.indicator_value END) AS median_income,
+    MAX(CASE WHEN e.indicator_name = 'pct_below_poverty'     THEN e.indicator_value END) AS pct_poverty,
+    -- LISC neighborhood quality
+    MAX(CASE WHEN e.indicator_name = 'lisc_nqol_composite'   THEN e.indicator_value END) AS lisc_nqol_score,
+    -- Active grantees serving this census tract
+    COUNT(DISTINCT o.organization_id)                   AS active_grantee_count,
+    ARRAY_AGG(DISTINCT g.program_area)                  AS program_pillars_present,
+    SUM(g.award_amount)                                 AS total_grant_dollars_in_tract
+FROM silver.external_enriched e
+LEFT JOIN silver.organizations_cleaned o
+    ON e.geography_id = o.census_tract
+    AND e.dataset_name IN ('social_vulnerability_index', 'census_acs', 'lisc')
+LEFT JOIN silver.grants_cleaned g
+    ON o.organization_id = g.organization_id
+    AND g.status = 'active'
+GROUP BY e.geography_id;
 
 -- ---------------------------------------------------------------------------
 -- Graph: Node and Edge Tables (used by knowledge_graph.py)

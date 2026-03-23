@@ -91,7 +91,65 @@ CREATE INDEX IF NOT EXISTS idx_disb_date  ON silver.disbursements_cleaned (disbu
 CREATE INDEX IF NOT EXISTS idx_disb_fy    ON silver.disbursements_cleaned (fiscal_year, fiscal_quarter);
 
 -- ---------------------------------------------------------------------------
--- External / Enrichment Data (Census, Chicago Open Data)
+-- Veteran Unified Record
+-- Probabilistically matched individuals across veteran-space grantees.
+-- Enables cross-provider service coordination analysis without a shared
+-- identifier in source systems. Veteran_unified_id is assigned by the
+-- matching model and is internal to the platform (not shared externally).
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS silver.veteran_unified (
+    veteran_unified_id  VARCHAR(128)    PRIMARY KEY,   -- Platform-assigned UUID
+    match_confidence    NUMERIC(4, 3)   NOT NULL,      -- 0.000–1.000 from probabilistic match
+    match_method        VARCHAR(64),                   -- 'deterministic' | 'probabilistic'
+    source_org_ids      JSONB           NOT NULL,      -- Array of grantee org IDs where this individual appears
+    source_grant_ids    JSONB           NOT NULL,      -- Array of grant IDs under which services were delivered
+    service_types       JSONB,                         -- Array of service categories received: 'housing' | 'legal_aid' | 'benefits' | 'education'
+    first_service_date  DATE,
+    last_service_date   DATE,
+    community_area      VARCHAR(128),                  -- Chicago community area (from service records)
+    census_tract        VARCHAR(32),
+    -- All personal identifiers are hashed per PII policy
+    name_hash           VARCHAR(64),                   -- SHA-256 of normalized name
+    dob_hash            VARCHAR(64),                   -- SHA-256 of date of birth
+    _created_at         TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    _updated_at         TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_veteran_community ON silver.veteran_unified (community_area);
+CREATE INDEX IF NOT EXISTS idx_veteran_match     ON silver.veteran_unified (match_confidence);
+
+-- ---------------------------------------------------------------------------
+-- IDES Workforce Outcomes (cleaned)
+-- Post-program employment outcomes from IDES wage records,
+-- linked to workforce training grantee program cohorts.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS silver.workforce_outcomes_ides (
+    outcome_id          VARCHAR(128)    PRIMARY KEY,
+    program_completion_id VARCHAR(128)  NOT NULL,      -- Anonymized individual (from grantee)
+    grantee_org_id      VARCHAR(128)    NOT NULL,
+    grant_id            VARCHAR(128),                  -- Linked grant if determinable
+    program_name        VARCHAR(255),
+    program_completion_date DATE        NOT NULL,
+    measurement_quarter VARCHAR(8)      NOT NULL,      -- '2024-Q3'
+    months_post_completion INT,                        -- 3 | 6 | 12 | 24
+    is_employed         BOOLEAN,
+    employer_naics_code VARCHAR(8),
+    employer_sector     VARCHAR(128),                  -- Mapped from NAICS
+    employer_size_band  VARCHAR(32),
+    wage_annualized     NUMERIC(12, 2),
+    wage_percentile     NUMERIC(5, 2),
+    -- Data quality
+    dq_score            NUMERIC(3, 2),
+    _source_batch_id    VARCHAR(128),
+    _created_at         TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ides_grantee_org  ON silver.workforce_outcomes_ides (grantee_org_id);
+CREATE INDEX IF NOT EXISTS idx_ides_grant_id     ON silver.workforce_outcomes_ides (grant_id);
+CREATE INDEX IF NOT EXISTS idx_ides_months_post  ON silver.workforce_outcomes_ides (months_post_completion);
+
+-- ---------------------------------------------------------------------------
+-- External / Enrichment Data (Census ACS, SVI, LISC, Chicago Open Data)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS silver.external_enriched (
     record_id           VARCHAR(128)    PRIMARY KEY,

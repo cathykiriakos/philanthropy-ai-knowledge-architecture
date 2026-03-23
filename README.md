@@ -9,9 +9,13 @@
 
 ## Executive Summary
 
-The Richard L. Duchossois Foundation (RLD) operates with a vital mission: to address seemingly intractable social problems and improve the lives of families, veterans, and entrepreneurs in the Chicago region. As the foundation establishes its formal data strategy, there is a unique opportunity to transform data from a standard compliance exercise into a powerful catalyst for systemic change.
+The Richard L. Duchossois Foundation (RLD) operates with a vital mission: to address seemingly intractable social problems and improve the lives of families, veterans, and entrepreneurs in the Chicago region. Across three strategic pillars — **Strong Families**, **Veterans**, and **Entrepreneurship** — RLD funds a portfolio of grantees while simultaneously building the data infrastructure needed to understand, measure, and multiply that impact.
 
-This repository is a **strategic blueprint and working architectural framework** for building an AI-enabled knowledge platform that marries structured financial/grant data with unstructured qualitative knowledge — empowering foundation staff to ask complex strategic questions and receive source-grounded, citable answers.
+This repository is a **strategic blueprint and working architectural framework** for building an AI-enabled knowledge platform that marries structured financial/grant data with unstructured qualitative knowledge — empowering Program Directors, Research Analysts, and a Data Scientist to ask complex strategic questions and receive source-grounded, citable answers.
+
+The platform serves two audiences simultaneously:
+- **Internal**: A measurement, learning, and evaluation (MLE) engine that tracks goal-level indicators, synthesizes qualitative research, and surfaces where the portfolio is making progress — and where it is not
+- **External**: A data ecosystem catalyst that powers a Data Accelerator program for grantees, builds connective tissue across Chicago's fragmented service-provider data landscape, and enables geospatial and cross-provider analysis not possible with any single organization's data alone
 
 > **Designed for RLD. Built to generalize.** While the primary use case is the Richard L. Duchossois Foundation, this architecture is intentionally parameterized. Any philanthropic organization with grants data in a CRM and institutional knowledge locked in reports and transcripts can adapt this pattern by updating `config/config.yaml`.
 
@@ -19,34 +23,40 @@ This repository is a **strategic blueprint and working architectural framework**
 
 ## The Core Problem
 
-In philanthropic data strategy, the **"what"** (grant amounts, dates, grantee demographics) lives in structured databases. The **"why"** and **"how"** (community needs, strategic learnings, grantee friction points) live in unstructured formats: progress reports, meeting notes, research transcripts, and field interviews.
+In philanthropic data strategy, the **"what"** (grant amounts, dates, grantee demographics) lives in structured databases. The **"why"** and **"how"** (community needs, strategic learnings, grantee friction points) live in unstructured formats: progress reports, Notion notes from community meetings, research transcripts, and prospective grantee discussions.
 
-Staff currently cannot ask a question like:
+RLD's Program Directors have the best information available to make strategic decisions — but that information is scattered across a grants management database, Notion workspaces, PDFs, and transcripts that Research Analysts are manually coding and tagging by domain. Staff currently cannot ask questions like:
 
-> *"What strategies have been most effective in creating family-sized affordable housing in Chicago, and where do gaps remain?"*
+> *"Across our housing and childcare portfolio, what are grantees identifying as the primary barriers to serving families outside standard hours, and where does that match or contradict the field research?"*
 
-...and get an answer that synthesizes both the financial track record **and** the qualitative learnings from the field. This architecture solves that.
+> *"Which veteran service providers in our network are working with the same individuals, and what would a unified service record reveal about gaps in legal, housing, and benefits access?"*
+
+> *"For workforce training grantees reporting poor 6-month post-program survey response rates, what does IDES employer wage data show about actual employment outcomes?"*
+
+...and get answers that synthesize both the financial track record **and** the qualitative learnings from the field. This architecture solves that.
 
 ---
 
 ## Proposed Architecture: 5-Phase Implementation
 
 ```
-Raw Sources (CRM, Grants Mgmt, PDFs, Transcripts, Public APIs)
+Raw Sources:
+  Grants Mgmt DB │ Notion Notes │ PDFs/Whitepapers │ Transcripts
+  IDES Wage Data │ Census ACS   │ LISC Neighborhood │ Chicago Open Data
         │
-        ▼
+        ▼  Fivetran (structured) + custom connectors (unstructured)
 ┌───────────────────────────────────────────────────┐
-│  Phase 1: Cloud Lakehouse (Databricks / Delta)     │
+│  Phase 1: Cloud Data Platform (Snowflake + dbt)   │
 │  Bronze → Silver → Gold Medallion Architecture    │
-│  Automated ETL/ELT pipelines                      │
+│  Fivetran ELT + dbt transformation models         │
 └───────────────────────────────────────────────────┘
         │                          │
         ▼                          ▼
 ┌─────────────────┐     ┌──────────────────────────┐
-│  Phase 2:       │     │  Structured Gold Tables   │
-│  Unstructured   │     │  (SQL-queryable)          │
-│  Pipeline       │     └──────────────────────────┘
-│  Chunk → Embed  │                │
+│  Phase 2:       │     │  Structured Gold Models   │
+│  Unstructured   │     │  (SQL-queryable in        │
+│  Pipeline       │     │   Snowflake)              │
+│  Chunk → Embed  │     └──────────────────────────┘
 └─────────────────┘                │
         │                          │
         ▼                          ▼
@@ -54,6 +64,7 @@ Raw Sources (CRM, Grants Mgmt, PDFs, Transcripts, Public APIs)
 │  Phase 3: Knowledge Graph                          │
 │  Bidirectional links:                             │
 │  Grant_ID ↔ Progress_Report_Chunk ↔ Concept_Node │
+│  VeteranID ↔ ServiceProvider ↔ ProgramEnrollment │
 └───────────────────────────────────────────────────┘
         │
         ▼
@@ -66,7 +77,7 @@ Raw Sources (CRM, Grants Mgmt, PDFs, Transcripts, Public APIs)
         ▼
 ┌───────────────────────────────────────────────────┐
 │  Phase 5: Governance & Responsible AI              │
-│  Unity Catalog, PII masking, Human-in-the-loop    │
+│  Snowflake RBAC, PII masking, Human-in-the-loop   │
 └───────────────────────────────────────────────────┘
 ```
 
@@ -119,16 +130,49 @@ philanthropy-ai-knowledge-architecture/
 
 ---
 
+## RLD-Specific Data Ecosystem
+
+### Program Pillars and Priority Use Cases
+
+| Pillar | Key Analytical Questions |
+|--------|-------------------------|
+| **Strong Families** | Housing stability trends; childcare availability outside standard hours; education-to-workforce pathway gaps; maternal & child/youth mental health access by neighborhood |
+| **Veterans** | Cross-provider service coordination; unified veteran record across housing, education, and benefits access grantees; benefit access gaps |
+| **Entrepreneurship** | Equitable access to capital and business development resources; demographic reach of entrepreneurship programs |
+
+### User Personas
+
+| Role | Primary Platform Use |
+|------|---------------------|
+| **Program Director (×3)** | Strategy-level queries against the full portfolio; RAG-powered briefing synthesis before site visits and board presentations |
+| **Research Analyst** | Qualitative data ingestion, domain tagging of transcripts, and synthesis of coded research into the knowledge platform |
+| **Data Scientist** | Predictive analytics, geospatial analysis (neighborhood vulnerability + geocoded grantee addresses), and IDES workforce outcome modeling |
+
+### Key Data Sources
+
+| Source | Type | Ingestion Method |
+|--------|------|-----------------|
+| Grants management database | Structured | Fivetran |
+| CRM (contacts, communications) | Structured | Fivetran |
+| Notion (community meeting notes, prospective grantee discussions, peer funder notes) | Semi-structured | Notion API connector |
+| Grant application narratives (Q&A responses) | Structured + text | Fivetran |
+| Research PDFs and whitepapers | Unstructured | Document pipeline |
+| Grantee structured-conversation transcripts | Unstructured | Transcript pipeline + analyst domain tagging |
+| IDES employer wage records | Structured | Government data extract |
+| U.S. Census ACS, Social Vulnerability Index | Structured | Public API |
+| LISC neighborhood quality-of-life data | Structured | Data partnership |
+| Chicago Data Portal (geocoding, community area boundaries) | Structured | Public API |
+
 ## Generalizing to the Philanthropic Sector
 
 This blueprint is intentionally designed as a **repeatable pattern**. To adapt it for another foundation or nonprofit:
 
-1. Update `config/config.yaml` with your CRM connector, cloud platform, and LLM provider
+1. Update `config/config.yaml` with your Fivetran connectors, Snowflake credentials, and LLM provider
 2. Swap the Bronze ingestion scripts for your grants management system's export format
-3. Point the unstructured pipeline at your document storage (S3, SharePoint, Google Drive)
+3. Point the unstructured pipeline at your document storage (Notion, SharePoint, Google Drive, S3)
 4. The graph schema, RAG pipeline, and governance layer require no changes
 
-Tested reference systems: Fluxx, Salesforce NPSP, Submittable (grants mgmt); Databricks, AWS S3, Azure ADLS (storage); OpenAI, Databricks Foundation Models, Anthropic (LLM).
+Tested reference systems: Fluxx, Salesforce NPSP, Submittable (grants mgmt); Snowflake (cloud warehouse); Fivetran (ELT); dbt (transformation); OpenAI, Anthropic (LLM).
 
 ---
 
