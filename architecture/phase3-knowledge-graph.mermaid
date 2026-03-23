@@ -1,0 +1,54 @@
+graph TD
+    subgraph Structured["Structured Nodes (Gold Layer)"]
+        G1["Grant_ID: RLD-2024-047\n$50,000 · Affordable Housing"]
+        G2["Grant_ID: RLD-2023-112\n$75,000 · Veterans Services"]
+        O1["Organization: Habitat Chicago\nType: Nonprofit · Est. 2001"]
+        O2["Organization: AMVETS IL\nType: Veterans · Est. 1944"]
+        PA1["Program Area: Housing"]
+        PA2["Program Area: Veterans"]
+    end
+
+    subgraph Unstructured["Unstructured Nodes (Vector Store)"]
+        R1["Q3 Progress Report\nHabitat Chicago · Aug 2024\nChunk 3 of 12"]
+        R2["Meeting Transcript\nProgram Director 1:1 · Oct 2024\nChunk 7 of 15"]
+        R3["Field Research PDF\nAffordable Housing Chicago\nChunk 11 of 30"]
+    end
+
+    subgraph Concepts["Concept Nodes (LLM-Extracted)"]
+        C1["Concept: Affordable_Housing"]
+        C2["Concept: Family_Sized_Units"]
+        C3["Concept: Veteran_Support"]
+        C4["Concept: Employment_Readiness"]
+    end
+
+    G1 -->|AWARDED_TO| O1
+    G2 -->|AWARDED_TO| O2
+    G1 -->|FALLS_UNDER| PA1
+    G2 -->|FALLS_UNDER| PA2
+
+    R1 -->|IS_STATUS_UPDATE_FOR| G1
+    R2 -->|REFERENCES_GRANT| G1
+    R3 -->|PROVIDES_CONTEXT_FOR| PA1
+
+    R1 -->|DISCUSSES_CONCEPT| C1
+    R1 -->|DISCUSSES_CONCEPT| C2
+    R2 -->|DISCUSSES_CONCEPT| C1
+    R3 -->|DISCUSSES_CONCEPT| C1
+    R3 -->|DISCUSSES_CONCEPT| C2
+
+    G2 -->|RELATED_CONCEPT| C3
+    G2 -->|RELATED_CONCEPT| C4
+
+    style G1 fill:#dbeafe,stroke:#2563eb
+    style G2 fill:#dbeafe,stroke:#2563eb
+    style O1 fill:#dcfce7,stroke:#16a34a
+    style O2 fill:#dcfce7,stroke:#16a34a
+    style PA1 fill:#fef9c3,stroke:#ca8a04
+    style PA2 fill:#fef9c3,stroke:#ca8a04
+    style R1 fill:#fce7f3,stroke:#db2777
+    style R2 fill:#fce7f3,stroke:#db2777
+    style R3 fill:#fce7f3,stroke:#db2777
+    style C1 fill:#f3e8ff,stroke:#9333ea
+    style C2 fill:#f3e8ff,stroke:#9333ea
+    style C3 fill:#f3e8ff,stroke:#9333ea
+    style C4 fill:#f3e8ff,stroke:#9333ea

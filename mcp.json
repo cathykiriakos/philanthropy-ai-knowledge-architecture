@@ -1,0 +1,52 @@
+{
+  "mcpServers": {
+    "CodeGraphContext": {
+      "command": "cgc",
+      "args": ["mcp", "start"],
+      "disabled": false,
+      "alwaysAllow": [
+        "add_code_to_graph",
+        "check_job_status",
+        "find_code",
+        "analyze_code_relationships",
+        "watch_directory",
+        "find_dead_code",
+        "execute_cypher_query",
+        "calculate_cyclomatic_complexity",
+        "find_most_complex_functions",
+        "list_indexed_repositories"
+      ]
+    },
+    "DatabricksManagedMCP": {
+      "type": "http",
+      "url": "https://${DATABRICKS_HOST}/api/2.0/mcp/functions/${NIDATA_CATALOG}/${NIDATA_SCHEMA}",
+      "headers": {
+        "Authorization": "Bearer ${DATABRICKS_TOKEN}"
+      },
+      "disabled": true,
+      "_note": "Requires Unity Catalog SQL functions pre-registered on the workspace. Enable after workspace-side setup."
+    },
+    "NiDataDatabricks": {
+      "command": "python",
+      "args": ["databricks/mcp_server/nidata_databricks_mcp.py"],
+      "disabled": false,
+      "env": {
+        "DATABRICKS_HOST": "${DATABRICKS_HOST}",
+        "DATABRICKS_TOKEN": "${DATABRICKS_TOKEN}",
+        "NIDATA_CATALOG": "${NIDATA_CATALOG}",
+        "NIDATA_SCHEMA": "${NIDATA_SCHEMA}",
+        "DEPLOYMENT_MODE": "databricks"
+      },
+      "alwaysAllow": [
+        "nidata_health_check",
+        "nidata_list_use_cases",
+        "nidata_query_catalog",
+        "nidata_setup_schema",
+        "nidata_load_csv_data",
+        "nidata_run_delivery_pipeline",
+        "nidata_get_use_case_artifacts",
+        "nidata_create_workspace"
+      ]
+    }
+  }
+}

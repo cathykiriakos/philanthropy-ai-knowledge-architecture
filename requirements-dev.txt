@@ -1,0 +1,11 @@
+# Developer and agent tooling dependencies
+# Do NOT add to docker/requirements.txt — these are not runtime dependencies
+# and must not be baked into the Docker image.
+
+codegraphcontext>=0.3.1
+kuzu>=0.11.0
+
+# Databricks MCP server and E2E tests
+mcp>=1.0.0
+databricks-sdk>=0.32.0
+pytest-asyncio>=0.23.0

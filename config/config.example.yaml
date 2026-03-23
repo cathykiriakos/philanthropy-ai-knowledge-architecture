@@ -1,0 +1,127 @@
+# =============================================================================
+# config.example.yaml — Copy this to config.yaml and fill in your values
+# =============================================================================
+# Config hierarchy:
+#   config.yaml → environment variables → secrets (Databricks / Docker)
+#
+# All secrets should be stored in environment variables or Databricks secrets,
+# NEVER committed to version control.
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Platform
+# ---------------------------------------------------------------------------
+platform:
+  type: standalone          # Options: "databricks" | "standalone"
+  # Databricks-specific settings (only required when type = "databricks")
+  databricks:
+    catalog: philanthropy_platform
+    workspace_url: https://<your-workspace>.azuredatabricks.net
+
+# ---------------------------------------------------------------------------
+# Database (standalone / Docker deployment)
+# ---------------------------------------------------------------------------
+database:
+  connection_string: postgresql://nidata:password@localhost:5432/philanthropy
+  # In production: use environment variable
+  # connection_string: ${DATABASE_URL}
+
+# ---------------------------------------------------------------------------
+# Data source connectors
+# ---------------------------------------------------------------------------
+connectors:
+  # Fluxx Grants Management System
+  fluxx:
+    base_url: https://yourorg.fluxx.io
+    client_id: ${FLUXX_CLIENT_ID}
+    client_secret: ${FLUXX_CLIENT_SECRET}
+    record_types:
+      - GrantRequest
+      - Organization
+      - User
+
+  # Salesforce NPSP
+  salesforce_npsp:
+    username: ${SALESFORCE_USERNAME}
+    password: ${SALESFORCE_PASSWORD}
+    security_token: ${SALESFORCE_SECURITY_TOKEN}
+    objects:
+      - npsp__General_Accounting_Unit__c
+      - Account
+      - npe01__OppPayment__c
+
+  # CSV export fallback
+  csv:
+    file_path: ./data/grants_export.csv
+    record_type: grant
+    id_column: grant_id
+
+# ---------------------------------------------------------------------------
+# Unstructured document pipeline
+# ---------------------------------------------------------------------------
+unstructured:
+  sources:
+    local:
+      path: ./documents
+    google_drive:
+      folder_id: ${GOOGLE_DRIVE_FOLDER_ID}
+      credentials_path: ./config/service_account.json
+
+  chunking:
+    chunk_size: 512           # Target tokens per chunk
+    chunk_overlap: 64         # Token overlap between adjacent chunks
+    strategy: sentence        # Options: "sentence" | "recursive"
+
+# ---------------------------------------------------------------------------
+# Embeddings
+# ---------------------------------------------------------------------------
+embeddings:
+  provider: local             # Options: "databricks" | "openai" | "local"
+  model: all-MiniLM-L6-v2    # For local; use databricks-bge-large-en for Databricks
+  batch_size: 100
+  retry_attempts: 3
+  # OpenAI settings (when provider = "openai")
+  # model: text-embedding-3-large
+  # dimensions: 3072
+
+# ---------------------------------------------------------------------------
+# Vector store
+# ---------------------------------------------------------------------------
+vector_store:
+  type: chroma                # Options: "chroma" | "pinecone" | "databricks"
+  collection_name: philanthropy_docs
+  chroma_persist_dir: ./chroma_db
+  # Pinecone settings (when type = "pinecone")
+  # pinecone_api_key: ${PINECONE_API_KEY}
+  # pinecone_index_name: philanthropy-docs
+  # pinecone_environment: us-east-1-aws
+
+# ---------------------------------------------------------------------------
+# RAG pipeline
+# ---------------------------------------------------------------------------
+rag:
+  llm_provider: anthropic     # Options: "anthropic" | "openai" | "databricks"
+  llm_model: claude-sonnet-4-6
+  max_tokens: 2048
+  top_k_chunks: 5             # Number of vector search results to retrieve
+  similarity_threshold: 0.70  # Minimum similarity score (0.0–1.0)
+
+# ---------------------------------------------------------------------------
+# Governance / PII
+# ---------------------------------------------------------------------------
+governance:
+  pii:
+    enabled: true
+    auto_mask: true
+    strategy_overrides:
+      email: TOKENIZE
+      ssn: HASH
+      phone: REDACT
+      address: GENERALIZE
+      full_name: REDACT
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+logging:
+  level: INFO                 # DEBUG | INFO | WARNING | ERROR

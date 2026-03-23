@@ -1,0 +1,41 @@
+flowchart LR
+    subgraph Ingest["Ingestion Layer"]
+        CRM[CRM Export\nCSV / API]
+        GM[Grants Mgmt\nFluxx / Salesforce]
+        FIN[Financial Data\nBudget Actuals]
+        EXT[External APIs\nCensus · Chicago Open Data]
+    end
+
+    subgraph Bronze["Bronze Layer — Raw (Append-Only)"]
+        B1[grants_raw\nAll fields · original schema]
+        B2[organizations_raw\nGrantee master records]
+        B3[disbursements_raw\nPayment transactions]
+        B4[external_raw\nPublic dataset snapshots]
+    end
+
+    subgraph Silver["Silver Layer — Cleaned & Validated"]
+        S1[grants_cleaned\nDeduped · nulls resolved · typed]
+        S2[organizations_cleaned\nCanonical org names · geocoded]
+        S3[disbursements_cleaned\nMatched to grant_id · validated amounts]
+        S4[external_enriched\nJoined census tracts · program areas]
+    end
+
+    subgraph Gold["Gold Layer — Analytics-Ready"]
+        G1[grant_performance\nDisbursements · milestones · outcomes]
+        G2[portfolio_summary\nBy program area · geography · year]
+        G3[grantee_profile\nOrg history · capacity indicators]
+        G4[semantic_layer\nPre-aggregated views for RAG SQL]
+    end
+
+    CRM --> B1 & B2
+    GM --> B1 & B2
+    FIN --> B3
+    EXT --> B4
+    B1 --> S1
+    B2 --> S2
+    B3 --> S3
+    B4 --> S4
+    S1 & S3 --> G1
+    S1 & S4 --> G2
+    S2 & S1 --> G3
+    G1 & G2 & G3 --> G4

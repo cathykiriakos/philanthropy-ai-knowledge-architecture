@@ -1,0 +1,57 @@
+flowchart TD
+    subgraph Sources["Raw Data Sources"]
+        S1[CRM / Grants Management\nFluxx / Salesforce NPSP]
+        S2[Financial Systems\nBudget & Disbursements]
+        S3[Unstructured Documents\nPDFs · Reports · Transcripts]
+        S4[Public APIs\nCensus · HMDA · Chicago Open Data]
+    end
+
+    subgraph Phase1["Phase 1: Cloud Lakehouse (Databricks / Delta Lake)"]
+        B[Bronze Layer\nRaw ingestion — append-only]
+        SL[Silver Layer\nCleaned · Validated · Deduplicated]
+        G[Gold Layer\nAnalytics-ready views · Semantic layer]
+    end
+
+    subgraph Phase2["Phase 2: Unstructured Pipeline"]
+        ING[Document Ingestion\nPDF extract · OCR · metadata]
+        CHK[Chunking\nSemantic splits · overlap windows]
+        EMB[Embedding Generation\nDatabricks FM / OpenAI]
+        VDB[Vector Store\nChroma / Pinecone / Databricks VS]
+    end
+
+    subgraph Phase3["Phase 3: Knowledge Graph"]
+        GN[Structured Nodes\nGrant_ID · Org · Program_Area · Amount]
+        UN[Unstructured Nodes\nReport_Chunk · Transcript_Excerpt]
+        CN[Concept Nodes\nAffordable_Housing · Veterans · Entrepreneurs]
+        ED[Edges\nIS_STATUS_FOR · DISCUSSES_CONCEPT\nFUNDED_BY · CITES]
+    end
+
+    subgraph Phase4["Phase 4: RAG Pipeline"]
+        NLQ[Natural Language Query\nFrom foundation staff]
+        RET[Hybrid Retrieval\nVector similarity + Graph traversal + SQL]
+        SYN[LLM Synthesis\nGrounded answer with citations]
+        ANS[Response\nGrant IDs · Document pages · Confidence]
+    end
+
+    subgraph Phase5["Phase 5: Governance"]
+        UC[Unity Catalog\nAccess control · Row-level security]
+        PII[PII Detection & Masking\nHASH · REDACT · TOKENIZE]
+        HiL[Human-in-the-Loop\nReview workflow · Bias audits]
+    end
+
+    S1 & S2 --> B
+    S3 --> ING
+    S4 --> B
+    B --> SL --> G
+    ING --> CHK --> EMB --> VDB
+    G --> GN
+    VDB --> UN
+    EMB --> CN
+    GN & UN & CN --> ED
+    NLQ --> RET
+    G --> RET
+    VDB --> RET
+    ED --> RET
+    RET --> SYN --> ANS
+    G & VDB & ED --> UC
+    UC --> PII --> HiL
